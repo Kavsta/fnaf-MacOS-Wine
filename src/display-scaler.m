@@ -518,11 +518,14 @@ static BOOL setFNAF1Night(NSString *path, NSInteger night, NSError **error)
         return NO;
     }
 
-    // The save uses level 1–5 for Continue. Night 6 is unlocked by marking the
-    // main game complete, as described by the guide; it is then selected in-game.
+    // The save uses level 1–5 for Continue. Night 6 and its follow-up Custom
+    // Night are unlocked by beatgame and beat6; beat7 only grants the third star.
     NSInteger continueNight = night == 6 ? 5 : night;
     if (!setSaveSectionValue(lines, @"freddy", @"level", [@(continueNight) stringValue], error)) return NO;
-    if (night == 6 && !setSaveSectionValue(lines, @"freddy", @"beatgame", @"1", error)) return NO;
+    if (night == 6) {
+        if (!setSaveSectionValue(lines, @"freddy", @"beatgame", @"1", error)) return NO;
+        if (!setSaveSectionValue(lines, @"freddy", @"beat6", @"1", error)) return NO;
+    }
     return writeSaveLines(lines, newline, path, error);
 }
 
@@ -776,13 +779,14 @@ static BOOL enforceBeatAllNights(NSString *path, NSError **error)
 
     NSString *level = saveSectionValue(lines, @"freddy", @"level");
     NSString *beatgame = saveSectionValue(lines, @"freddy", @"beatgame");
+    NSString *beat6 = saveSectionValue(lines, @"freddy", @"beat6");
     for (NSMenuItem *item in self.fnaf1NightItems) {
         item.enabled = YES;
-        BOOL selected = item.tag == 6 ? [beatgame isEqualToString:@"1"]
+        BOOL selected = item.tag == 6 ? ([beatgame isEqualToString:@"1"] && [beat6 isEqualToString:@"1"])
                                       : [level integerValue] == item.tag;
         item.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
     }
-    self.fnaf1CheatNote.title = @"Quit and reopen FNAF 1 after changing a night.";
+    self.fnaf1CheatNote.title = @"Nights 1–5 update Continue. Night 6 and Custom Night need a restart.";
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu
@@ -834,8 +838,8 @@ static BOOL enforceBeatAllNights(NSString *path, NSError **error)
 
     [self refreshFNAF1Cheats];
     self.fnaf1CheatNote.title = sender.tag == 6
-        ? @"Night 6 is unlocked. Reopen FNAF 1, then select Night 6 in the game."
-        : [NSString stringWithFormat:@"Continue is set to Night %ld. Quit and reopen FNAF 1.", (long)sender.tag];
+        ? @"Night 6 and Custom Night are unlocked. Quit and reopen FNAF 1 to load them."
+        : [NSString stringWithFormat:@"Continue is set to Night %ld.", (long)sender.tag];
 }
 @end
 
@@ -927,7 +931,7 @@ __attribute__((constructor)) static void enableDisplayScaler(void)
                     }
                     [fnaf1CheatMenu addItem:[NSMenuItem separatorItem]];
                     NSMenuItem *nightSix = [[NSMenuItem alloc]
-                        initWithTitle:@"Unlock Night 6"
+                        initWithTitle:@"Unlock Night 6 + Custom Night"
                         action:@selector(selectFNAF1Night:) keyEquivalent:@""];
                     nightSix.target = controller;
                     nightSix.tag = 6;
