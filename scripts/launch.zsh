@@ -179,8 +179,9 @@ fi
 export FNAF4_AUDIO_BUFFER="$audio_buffer"
 if [[ "$edition" == fnaf1 ]]; then
     export FNAF1_OPAQUE_TITLEBAR=1
+    export FNAF1_ENABLE_CHEATS=1
 else
-    unset FNAF1_OPAQUE_TITLEBAR
+    unset FNAF1_OPAQUE_TITLEBAR FNAF1_ENABLE_CHEATS
 fi
 if [[ "$edition" == standard || "$edition" == halloween ]]; then
     export FNAF4_ENABLE_CHEATS=1

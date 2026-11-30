@@ -291,9 +291,14 @@ static void updateScaledLayer(NSView *root, SEL selector)
 @property (nonatomic, strong) NSMenuItem *cheats;
 @property (nonatomic, strong) NSMenuItem *beatAllNights;
 @property (nonatomic, strong) NSMenuItem *cheatNote;
+@property (nonatomic, strong) NSMenuItem *fnaf1Cheats;
+@property (nonatomic, strong) NSMutableArray<NSMenuItem *> *fnaf1NightItems;
+@property (nonatomic, strong) NSMenuItem *fnaf1CheatNote;
 - (void)selectMode:(NSMenuItem *)sender;
 - (void)toggleBeatAllNights:(NSMenuItem *)sender;
+- (void)selectFNAF1Night:(NSMenuItem *)sender;
 - (void)refreshCheats;
+- (void)refreshFNAF1Cheats;
 @end
 
 static NSString *const CheatStateErrorDomain = @"FNAF4CheatState";
@@ -378,29 +383,34 @@ static BOOL writeCheatStates(NSDictionary *states, NSError **error)
     return data && [data writeToFile:path options:NSDataWritingAtomic error:error];
 }
 
-static BOOL saveSectionRange(NSArray<NSString *> *lines, NSRange *sectionRange)
+static BOOL sectionRangeForName(NSArray<NSString *> *lines, NSString *sectionName, NSRange *sectionRange)
 {
-    BOOL inFNAF4 = NO;
+    BOOL inSection = NO;
     NSUInteger start = NSNotFound;
     for (NSUInteger index = 0; index < lines.count; index++) {
         NSString *trimmed = [lines[index] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         if ([trimmed hasPrefix:@"["] && [trimmed hasSuffix:@"]"]) {
-            if (inFNAF4) {
+            if (inSection) {
                 *sectionRange = NSMakeRange(start, index - start);
                 return YES;
             }
             NSString *name = [trimmed substringWithRange:NSMakeRange(1, trimmed.length - 2)];
-            if ([name caseInsensitiveCompare:@"fn4"] == NSOrderedSame) {
-                inFNAF4 = YES;
+            if ([name caseInsensitiveCompare:sectionName] == NSOrderedSame) {
+                inSection = YES;
                 start = index + 1;
             }
         }
     }
-    if (inFNAF4) {
+    if (inSection) {
         *sectionRange = NSMakeRange(start, lines.count - start);
         return YES;
     }
     return NO;
+}
+
+static BOOL saveSectionRange(NSArray<NSString *> *lines, NSRange *sectionRange)
+{
+    return sectionRangeForName(lines, @"fn4", sectionRange);
 }
 
 static NSString *saveKeyForLine(NSString *line)
@@ -427,6 +437,106 @@ static NSUInteger sectionInsertionIndex(NSArray<NSString *> *lines, NSRange sect
     NSUInteger index = NSMaxRange(section);
     if (index == lines.count && index > section.location && [lines[index - 1] length] == 0) index--;
     return index;
+}
+
+static NSError *fnaf1CheatError(NSInteger code, NSString *message)
+{
+    return [NSError errorWithDomain:@"FNAF1NightCheat" code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
+static BOOL writeSaveLines(NSArray<NSString *> *lines, NSString *newline, NSString *path, NSError **error);
+
+static NSString *findFNAF1SavePath(NSString **reason)
+{
+    const char *prefixValue = getenv("WINEPREFIX");
+    if (!prefixValue || !*prefixValue) {
+        if (reason) *reason = @"The active Wine prefix could not be found.";
+        return nil;
+    }
+
+    NSString *usersPath = [[@(prefixValue) stringByAppendingPathComponent:@"drive_c"]
+                           stringByAppendingPathComponent:@"users"];
+    NSArray<NSString *> *profiles = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:usersPath error:NULL];
+    NSMutableArray<NSString *> *matches = [NSMutableArray array];
+    for (NSString *profile in profiles) {
+        NSString *candidate = [[[[[usersPath stringByAppendingPathComponent:profile]
+                                 stringByAppendingPathComponent:@"AppData"]
+                                stringByAppendingPathComponent:@"Roaming"]
+                               stringByAppendingPathComponent:@"MMFApplications"]
+                              stringByAppendingPathComponent:@"freddy"];
+        BOOL isDirectory = NO;
+        if ([[NSFileManager defaultManager] fileExistsAtPath:candidate isDirectory:&isDirectory] && !isDirectory) {
+            [matches addObject:candidate.stringByStandardizingPath];
+        }
+    }
+
+    if (matches.count == 1) return matches.firstObject;
+    if (reason) {
+        *reason = matches.count == 0
+            ? @"No FNAF 1 save was found in this Wine prefix. Start the game once, then reopen Cheats."
+            : @"More than one FNAF 1 save was found. The cheat is disabled to protect the wrong profile.";
+    }
+    return nil;
+}
+
+static BOOL setSaveSectionValue(NSMutableArray<NSString *> *lines, NSString *sectionName,
+                                NSString *key, NSString *value, NSError **error)
+{
+    NSRange section;
+    if (!sectionRangeForName(lines, sectionName, &section)) {
+        if (error) *error = fnaf1CheatError(1,
+            [NSString stringWithFormat:@"The save file does not contain the expected [%@] section.", sectionName]);
+        return NO;
+    }
+
+    NSString *replacement = [NSString stringWithFormat:@"%@=%@", key, value];
+    NSMutableArray<NSNumber *> *indexes = lineIndexesForKey(lines, section, key.lowercaseString);
+    if (indexes.count == 0) {
+        [lines insertObject:replacement atIndex:sectionInsertionIndex(lines, section)];
+    } else {
+        for (NSNumber *index in indexes) lines[index.unsignedIntegerValue] = replacement;
+    }
+    return YES;
+}
+
+static BOOL setFNAF1Night(NSString *path, NSInteger night, NSError **error)
+{
+    if (night < 1 || night > 6) {
+        if (error) *error = fnaf1CheatError(2, @"Choose a night from 1 through 6.");
+        return NO;
+    }
+
+    NSString *contents = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:error];
+    if (!contents) return NO;
+    NSString *newline = [contents containsString:@"\r\n"] ? @"\r\n"
+        : ([contents containsString:@"\r"] ? @"\r" : @"\n");
+    NSMutableArray<NSString *> *lines = [[contents componentsSeparatedByString:newline] mutableCopy];
+    NSRange section;
+    if (!sectionRangeForName(lines, @"freddy", &section)) {
+        if (error) *error = fnaf1CheatError(1, @"The save file does not contain the expected [freddy] section.");
+        return NO;
+    }
+
+    // The save uses level 1–5 for Continue. Night 6 is unlocked by marking the
+    // main game complete, as described by the guide; it is then selected in-game.
+    NSInteger continueNight = night == 6 ? 5 : night;
+    if (!setSaveSectionValue(lines, @"freddy", @"level", [@(continueNight) stringValue], error)) return NO;
+    if (night == 6 && !setSaveSectionValue(lines, @"freddy", @"beatgame", @"1", error)) return NO;
+    return writeSaveLines(lines, newline, path, error);
+}
+
+static NSString *saveSectionValue(NSArray<NSString *> *lines, NSString *sectionName, NSString *key)
+{
+    NSRange section;
+    if (!sectionRangeForName(lines, sectionName, &section)) return nil;
+    NSArray<NSNumber *> *indexes = lineIndexesForKey(lines, section, key.lowercaseString);
+    if (indexes.count == 0) return nil;
+    NSString *line = lines[indexes.lastObject.unsignedIntegerValue];
+    NSRange equals = [line rangeOfString:@"="];
+    if (equals.location == NSNotFound) return nil;
+    return [[line substringFromIndex:NSMaxRange(equals)]
+            stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
 }
 
 static NSDictionary<NSString *, NSArray<NSString *> *> *originalCheatLines(NSArray<NSString *> *lines)
@@ -645,9 +755,40 @@ static BOOL enforceBeatAllNights(NSString *path, NSError **error)
         : @"Changes only night/star flags; quit and reopen to apply.";
 }
 
+- (void)refreshFNAF1Cheats
+{
+    if (self.fnaf1NightItems.count == 0) return;
+    NSString *reason = nil;
+    NSString *savePath = findFNAF1SavePath(&reason);
+    NSString *contents = savePath
+        ? [NSString stringWithContentsOfFile:savePath encoding:NSUTF8StringEncoding error:NULL]
+        : nil;
+    NSString *newline = [contents containsString:@"\r\n"] ? @"\r\n"
+        : ([contents containsString:@"\r"] ? @"\r" : @"\n");
+    NSArray<NSString *> *lines = contents ? [contents componentsSeparatedByString:newline] : @[];
+    NSRange section;
+    BOOL usableSave = contents && sectionRangeForName(lines, @"freddy", &section);
+    if (!usableSave) {
+        for (NSMenuItem *item in self.fnaf1NightItems) item.enabled = NO;
+        self.fnaf1CheatNote.title = reason ?: @"The FNAF 1 save could not be read.";
+        return;
+    }
+
+    NSString *level = saveSectionValue(lines, @"freddy", @"level");
+    NSString *beatgame = saveSectionValue(lines, @"freddy", @"beatgame");
+    for (NSMenuItem *item in self.fnaf1NightItems) {
+        item.enabled = YES;
+        BOOL selected = item.tag == 6 ? [beatgame isEqualToString:@"1"]
+                                      : [level integerValue] == item.tag;
+        item.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    self.fnaf1CheatNote.title = @"Quit and reopen FNAF 1 after changing a night.";
+}
+
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     if (menu == self.cheats.submenu) [self refreshCheats];
+    if (menu == self.fnaf1Cheats.submenu) [self refreshFNAF1Cheats];
 }
 
 - (void)toggleBeatAllNights:(NSMenuItem *)sender
@@ -674,6 +815,28 @@ static BOOL enforceBeatAllNights(NSString *path, NSError **error)
     }
     [self refreshCheats];
 }
+
+- (void)selectFNAF1Night:(NSMenuItem *)sender
+{
+    NSString *reason = nil;
+    NSString *savePath = findFNAF1SavePath(&reason);
+    NSError *error = nil;
+    BOOL succeeded = savePath && setFNAF1Night(savePath, sender.tag, &error);
+    if (!succeeded) {
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"The FNAF 1 night selection could not be changed.";
+        alert.informativeText = error.localizedDescription ?: reason ?: @"The save file could not be found.";
+        [alert addButtonWithTitle:@"OK"];
+        [alert runModal];
+        [self refreshFNAF1Cheats];
+        return;
+    }
+
+    [self refreshFNAF1Cheats];
+    self.fnaf1CheatNote.title = sender.tag == 6
+        ? @"Night 6 is unlocked. Reopen FNAF 1, then select Night 6 in the game."
+        : [NSString stringWithFormat:@"Continue is set to Night %ld. Quit and reopen FNAF 1.", (long)sender.tag];
+}
 @end
 
 static void refreshMenu(ScaleMenu *controller)
@@ -682,6 +845,9 @@ static void refreshMenu(ScaleMenu *controller)
     if ([NSApp.mainMenu indexOfItem:controller.display] < 0) [NSApp.mainMenu addItem:controller.display];
     if (controller.cheats && [NSApp.mainMenu indexOfItem:controller.cheats] < 0) {
         [NSApp.mainMenu addItem:controller.cheats];
+    }
+    if (controller.fnaf1Cheats && [NSApp.mainMenu indexOfItem:controller.fnaf1Cheats] < 0) {
+        [NSApp.mainMenu addItem:controller.fnaf1Cheats];
     }
 }
 
@@ -743,6 +909,36 @@ __attribute__((constructor)) static void enableDisplayScaler(void)
                     [cheatMenu addItem:controller.cheatNote];
                     controller.cheats.submenu = cheatMenu;
                     [controller refreshCheats];
+                }
+
+                if (getenv("FNAF1_ENABLE_CHEATS")) {
+                    controller.fnaf1Cheats = [[NSMenuItem alloc] initWithTitle:@"Cheats" action:NULL keyEquivalent:@""];
+                    NSMenu *fnaf1CheatMenu = [[NSMenu alloc] initWithTitle:@"Cheats"];
+                    fnaf1CheatMenu.delegate = controller;
+                    controller.fnaf1NightItems = [NSMutableArray array];
+                    for (NSInteger night = 1; night <= 5; night++) {
+                        NSMenuItem *item = [[NSMenuItem alloc]
+                            initWithTitle:[NSString stringWithFormat:@"Set Continue to Night %ld", (long)night]
+                            action:@selector(selectFNAF1Night:) keyEquivalent:@""];
+                        item.target = controller;
+                        item.tag = night;
+                        [controller.fnaf1NightItems addObject:item];
+                        [fnaf1CheatMenu addItem:item];
+                    }
+                    [fnaf1CheatMenu addItem:[NSMenuItem separatorItem]];
+                    NSMenuItem *nightSix = [[NSMenuItem alloc]
+                        initWithTitle:@"Unlock Night 6"
+                        action:@selector(selectFNAF1Night:) keyEquivalent:@""];
+                    nightSix.target = controller;
+                    nightSix.tag = 6;
+                    [controller.fnaf1NightItems addObject:nightSix];
+                    [fnaf1CheatMenu addItem:nightSix];
+                    [fnaf1CheatMenu addItem:[NSMenuItem separatorItem]];
+                    controller.fnaf1CheatNote = [[NSMenuItem alloc] initWithTitle:@"" action:NULL keyEquivalent:@""];
+                    controller.fnaf1CheatNote.enabled = NO;
+                    [fnaf1CheatMenu addItem:controller.fnaf1CheatNote];
+                    controller.fnaf1Cheats.submenu = fnaf1CheatMenu;
+                    [controller refreshFNAF1Cheats];
                 }
             }
 
