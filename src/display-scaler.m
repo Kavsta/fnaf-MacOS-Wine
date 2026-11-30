@@ -152,6 +152,8 @@ static void makeFNAF1TitlebarOpaque(NSWindow *window)
     }
     if (window.titlebarAppearsTransparent) window.titlebarAppearsTransparent = NO;
     if (window.titleVisibility != NSWindowTitleVisible) window.titleVisibility = NSWindowTitleVisible;
+    if (!window.opaque) window.opaque = YES;
+    if (window.backgroundColor.alphaComponent < 1.0) window.backgroundColor = NSColor.windowBackgroundColor;
 }
 
 static NSView *findFrameView(NSView *view)
