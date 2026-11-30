@@ -16,6 +16,7 @@ The launchers use a separate Wine prefix for each game by default. The repositor
 ## Features
 
 - Movable, resizable windows with standard macOS controls and fullscreen support.
+- FNAF 1 keeps the game image below an opaque macOS title bar so it does not show through behind the window controls.
 - FNAF 4 offers **Zoom to Fit (4:3)** and **Stretch to Fill**, from the Display menu or with **⌘⇧1** and **⌘⇧2**.
 - FNAF 4 adds a reversible **Beat All Nights (Unlock Extras)** toggle in the Cheats menu. It sets `beatgame` and the `beat5`–`beat8` completion flags in the active Wine save, and restores their previous values when turned off. Quit and reopen FNAF 4 to load the updated save.
 - FNAF 4 adds a **Controller** menu with left-stick aiming, optional A/Cross-button or second-push entry, and D-pad tap-to-aim/tap-again-to-enter. A/Cross clicks, B/Circle holds the flashlight, and X/Square holds the door shut.

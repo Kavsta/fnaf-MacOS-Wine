@@ -143,6 +143,17 @@ static BOOL isGameWindow(NSWindow *window)
            [window.title hasPrefix:@"Ultimate Custom Night"];
 }
 
+static void makeFNAF1TitlebarOpaque(NSWindow *window)
+{
+    if (!getenv("FNAF1_OPAQUE_TITLEBAR")) return;
+    NSWindowStyleMask style = window.styleMask;
+    if (style & NSWindowStyleMaskFullSizeContentView) {
+        window.styleMask = style & ~NSWindowStyleMaskFullSizeContentView;
+    }
+    if (window.titlebarAppearsTransparent) window.titlebarAppearsTransparent = NO;
+    if (window.titleVisibility != NSWindowTitleVisible) window.titleVisibility = NSWindowTitleVisible;
+}
+
 static NSView *findFrameView(NSView *view)
 {
     for (NSView *child in view.subviews) {
@@ -737,6 +748,7 @@ __attribute__((constructor)) static void enableDisplayScaler(void)
             if (!NSApp.active || !isGameWindow(key)) saveMouseGeometry((MouseGeometry){0});
             for (NSWindow *window in NSApp.windows) {
                 if (!isGameWindow(window)) continue;
+                makeFNAF1TitlebarOpaque(window);
                 refreshMenu(controller);
                 if (!NSEqualSizes(window.contentMinSize, NSMakeSize(minimumWidth, minimumHeight))) {
                     window.contentMinSize = NSMakeSize(minimumWidth, minimumHeight);

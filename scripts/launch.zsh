@@ -177,6 +177,11 @@ if [[ -n "${FNAF4_WINE_LIBRARY_PATH:-}" ]]; then
     export DYLD_FALLBACK_LIBRARY_PATH="$FNAF4_WINE_LIBRARY_PATH${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
 fi
 export FNAF4_AUDIO_BUFFER="$audio_buffer"
+if [[ "$edition" == fnaf1 ]]; then
+    export FNAF1_OPAQUE_TITLEBAR=1
+else
+    unset FNAF1_OPAQUE_TITLEBAR
+fi
 if [[ "$edition" == standard || "$edition" == halloween ]]; then
     export FNAF4_ENABLE_CHEATS=1
     export FNAF4_CHEATS_STATE="$support_dir/cheats-state.plist"
